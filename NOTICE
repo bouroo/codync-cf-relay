@@ -1,0 +1,13 @@
+codync-cf-relay
+Copyright 2026
+
+This product includes software ported from Codync (https://github.com/leepokai/Codync),
+specifically `private-relay/` and the reference implementation in `cloud/test/ref.ts`,
+under the Apache License, Version 2.0:
+
+  Codync
+  Copyright 2026 Po Kai Lee
+
+The port to Cloudflare Workers and Durable Objects keeps the protocol, constants and
+wire behaviour unchanged; it runs no Codync Cloud service and is not operated by the
+Codync project. See LICENSE for the full license text.
