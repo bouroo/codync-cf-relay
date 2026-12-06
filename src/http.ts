@@ -16,11 +16,6 @@ const PLATFORMS: Record<string, true> = { macos: true, linux: true, windows: tru
 const jsonError = (status: number, code: string, message?: string): Response =>
   Response.json({ error: { code, ...(message ? { message } : {}) } }, { status })
 
-/** Ends the request with `jsonError`. Thrown so the outer catch returns it unchanged. */
-const throw_ = (status: number, code: string, message?: string): never => {
-  throw jsonError(status, code, message)
-}
-
 /** Equal-length compare. A length mismatch is a miss; the token is not a secret length. */
 function sameToken(given: string, expected: string): boolean {
   if (given.length !== expected.length) return false
@@ -142,19 +137,18 @@ export default {
         const token = env.CODYNC_PRIVATE_RELAY_TOKEN ?? ''
         if (!token || !sameToken(request.headers.get('codync-relay-token') ?? '', token)) return jsonError(403, 'forbidden')
         const body = objectBody(await limitedBody(request))
-        const status = body.status
-        const changed =
-          body.forget === true
-            ? await registry().forget(admin[1]!)
-            : status === 'active' || status === 'disabled'
-              ? await registry().setStatus(admin[1]!, status)
-              : throw_(400, 'badRequest', 'Body needs status "active"|"disabled" or forget: true')
+        const status = body.status === 'active' || body.status === 'disabled' ? body.status : null
+        if (body.forget !== true && status === null) {
+          return jsonError(400, 'badRequest', 'Body needs status "active"|"disabled" or forget: true')
+        }
+        const changed = body.forget === true ? await registry().forget(admin[1]!) : status !== null && (await registry().setStatus(admin[1]!, status))
         return changed ? Response.json({ ok: true }) : jsonError(404, 'unknownComputer')
       }
 
       // Accounts, screen TURN and public webhooks are not served here.
       return jsonError(404, 'notFound')
     } catch (e) {
+      // `objectBody` and `limitedBody` end a malformed request with one of their own.
       if (e instanceof Response) return e
       throw e
     }

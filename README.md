@@ -70,12 +70,6 @@ curl -s -H "Codync-Relay-Token: $TOKEN" -H 'content-type: application/json' \
 
 `{"status":"active"}` re-enables one. `computerId` is `b64url(SHA-256(hostSignPub)[0..16])` — the host prints it, and the QR pairing code carries it. Nothing needs a restart: the room reads the enrollment on every connect.
 
-The same switch exists directly on the Durable Object's SQLite if you prefer `wrangler d1`-style access:
-
-```sql
-UPDATE computers SET status = 'disabled' WHERE id = '<computerId>';
-```
-
 ## Layout
 
 | file | what |
