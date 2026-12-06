@@ -1,3 +1,5 @@
 node_modules/
 .wrangler/
 .dev.vars
+# The live deployment's settings: its hostname and account stay out of the repo.
+wrangler.live.toml

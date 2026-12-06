@@ -11,23 +11,24 @@ Needs a Cloudflare account and a zone it can serve (a `workers.dev` subdomain wo
 
 ```bash
 npm ci
+cp wrangler.toml wrangler.live.toml          # your own hostname and settings; git-ignored
 npx wrangler secret put CODYNC_PRIVATE_RELAY_TOKEN   # 16–256 visible ASCII characters
-npm run deploy
+npm run deploy                               # wrangler deploy -c wrangler.live.toml
 ```
 
-`wrangler.toml` carries the two bindings, the `new_sqlite_classes` migration and these vars:
+`wrangler.toml` is the template that carries the two bindings, the `new_sqlite_classes` migration and these vars. The live settings live in `wrangler.live.toml`, which git ignores, so a fork never records a real hostname.
 
 | var | meaning |
 |---|---|
 | `CODYNC_PRIVATE_RELAY_PUBLIC_URL` | the address computers put in their Relay address, e.g. `https://relay.example.com`. Every `Codync-Sig` must be signed for its host. |
-| `CODYNC_PRIVATE_RELAY_ALIASES` | other addresses the relay answers to, comma-separated, e.g. `https://codync-cf-relay.x.workers.dev` — add one for every address a computer or phone may be pointed at. |
+| `CODYNC_PRIVATE_RELAY_ALIASES` | other addresses the relay answers to, comma-separated, e.g. `https://codync-cf-relay.example.workers.dev` — add one for every address a computer or phone may be pointed at. |
 | `CODYNC_PRIVATE_RELAY_MAX_COMPUTERS` | places in the enrollment table (default 32). |
 
 **The hostname must match exactly on all three.** A computer signs `Codync-Sig` for the address someone typed into its Relay address, and the phone signs for the address it dials; the Worker only accepts the authorities in the two vars above. Point a computer at `https://relay.x.workers.dev` while the var says `https://relay.example.com` and every request is `401 badSignature` — the host then reconnects forever. The 401 names the accepted addresses, so check it first. The request's own `Host` header is deliberately never trusted: an attacker chooses it along with the signature, so honouring it would let a signature made for another relay verify here.
 
 `CODYNC_PRIVATE_RELAY_TOKEN` is a Worker secret: a computer this relay does not already know can enroll only by presenting it. One already enrolled refreshes and reconnects with its own key, without the token. Changing the token only stops new enrollments.
 
-To serve it on your own hostname, set `routes = [{ pattern = "relay.example.com", custom_domain = true }]` in `wrangler.toml` (the zone must be in the same account) and keep `CODYNC_PRIVATE_RELAY_PUBLIC_URL` in step with it.
+To serve it on your own hostname, set `routes = [{ pattern = "relay.example.com", custom_domain = true }]` in `wrangler.live.toml` (the zone must be in the same account) and keep `CODYNC_PRIVATE_RELAY_PUBLIC_URL` in step with it.
 
 Free plan only: SQLite-backed Durable Objects, the hibernation API for sockets, one alarm per room for the 30-second mailbox sweep. No D1, no queue, no container.
 
