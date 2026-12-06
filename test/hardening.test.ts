@@ -64,6 +64,16 @@ describe('signatures', () => {
     expect((await call('POST', '/v1/host/register', { key, body, token: TOKEN, authority: 'other.example' })).status).toBe(401)
     expect((await call('POST', '/v1/host/register', { key, body, token: TOKEN })).status).toBe(200)
   })
+  it('accepts an address configured as an alias, and names the ones it accepts', async () => {
+    const key = freshKey()
+    const body = { boxKey: ref.b64url(ref.boxKey().pub), name: 'Other', platform: 'linux', version: '2.24.0' }
+    expect((await call('POST', '/v1/host/register', { key, body, token: TOKEN, authority: 'relay-alias.test' })).status).toBe(200)
+    const refused = await call('POST', '/v1/host/register', { key: freshKey(), body, token: TOKEN, authority: 'other.example' })
+    expect(refused.status).toBe(401)
+    // A silent reconnect loop is worse than a 401: say which addresses would verify.
+    expect(refused.body.error.message).toContain('relay.test')
+    expect(refused.body.error.message).toContain('relay-alias.test')
+  })
 
   it('spends a nonce only on the room that accepts the socket', async () => {
     const host = await newHost()

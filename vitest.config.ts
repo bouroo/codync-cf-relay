@@ -14,6 +14,7 @@ export default defineConfig({
           CODYNC_PRIVATE_RELAY_TOKEN: 'test-relay-token-1',
           // Small enough that the cap can be reached without the enrollment window.
           CODYNC_PRIVATE_RELAY_MAX_COMPUTERS: '4',
+          CODYNC_PRIVATE_RELAY_ALIASES: 'https://relay-alias.test',
         },
       },
     }),

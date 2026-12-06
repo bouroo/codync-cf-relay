@@ -70,14 +70,24 @@ async function limitedBody(request: Request): Promise<Uint8Array> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
-    const authority = authorityOf(env)
+    // A signature names the address the person typed, which may be an alias of this relay's public
+    // one, so each accepted authority is tried in turn. The request's own `Host` is never trusted:
+    // an attacker picks both it and the signature, so honouring it would accept a signature meant
+    // for another relay.
+    const { authorities, misconfigured } = authoritiesOf(env)
+    if (misconfigured) return misconfigured
 
     /** Any key can sign, so a nonce is spent only once the request is otherwise allowed. */
     const verify = async (method: string, pathAndQuery: string, body: Uint8Array): Promise<Signed | null> => {
-      const signed = await verifyCodyncSig(request.headers.get('codync-sig') ?? undefined, method, authority, pathAndQuery, body, Date.now())
-      if (!signed) return null
-      return { kid: signed.kid, nonce: signed.nonce, computerId: await computerIdFor(fromB64url(signed.kid, 32) as Uint8Array) }
+      const header = request.headers.get('codync-sig') ?? undefined
+      for (const authority of authorities) {
+        const signed = await verifyCodyncSig(header, method, authority, pathAndQuery, body, Date.now())
+        if (signed) return { kid: signed.kid, nonce: signed.nonce, computerId: await computerIdFor(fromB64url(signed.kid, 32) as Uint8Array) }
+      }
+      return null
     }
+    /** Names the accepted addresses, so a mismatch is not just a silent reconnect loop. */
+    const badSignature = () => jsonError(401, 'badSignature', `A Codync-Sig must be signed for ${authorities.join(' or ')}.`)
     const registry = () => env.REGISTRY.get(env.REGISTRY.idFromName('registry'))
 
     try {
@@ -93,7 +103,7 @@ export default {
         const raw = await limitedBody(request)
         const body = objectBody(raw)
         const signed = await verify('POST', url.pathname + url.search, raw)
-        if (!signed) return jsonError(401, 'badSignature')
+        if (!signed) return badSignature()
         const fields = parseRegister(body)
         const at = Date.now()
         const existing = await registry().computer(signed.computerId)
@@ -117,14 +127,14 @@ export default {
 
       if (url.pathname === '/v1/host/state' && request.method === 'GET') {
         const signed = await verify('GET', url.pathname + url.search, new Uint8Array())
-        if (!signed) return jsonError(401, 'badSignature')
+        if (!signed) return badSignature()
         const computer = await registry().computer(signed.computerId)
         if (!computer || computer.status !== 'active') return jsonError(404, 'unknownComputer')
         if (!(await registry().rememberNonce(signed.kid, signed.nonce, Date.now()))) return jsonError(401, 'badSignature')
         return Response.json({ owner: null, grants: [], requests: [] })
       }
 
-      if (url.pathname === '/v1/relay/host' || url.pathname.startsWith('/v1/relay/device/')) return await relay(request, env, url, verify)
+      if (url.pathname === '/v1/relay/host' || url.pathname.startsWith('/v1/relay/device/')) return await relay(request, env, url, verify, badSignature)
 
       // The operator's own switch on the enrollment table: keep a lost computer out, or forget it.
       if (url.pathname === '/v1/admin/computers' && request.method === 'GET') {
@@ -155,11 +165,19 @@ export default {
   },
 } satisfies ExportedHandler<Env>
 
-function authorityOf(env: Env): string {
+/**
+ * Every authority a `Codync-Sig` may be signed for: the public address, then its aliases. Configuration
+ * alone decides them, never the request's `Host` header.
+ */
+function authoritiesOf(env: Env): { authorities: string[]; misconfigured?: Response } {
   try {
-    return publicAuthority(env.CODYNC_PRIVATE_RELAY_PUBLIC_URL)
+    const list = [env.CODYNC_PRIVATE_RELAY_PUBLIC_URL, ...(env.CODYNC_PRIVATE_RELAY_ALIASES ?? '').split(',')].map((url) => url.trim()).filter(Boolean)
+    return { authorities: [...new Set(list.map((url) => publicAuthority(url)))] }
   } catch {
-    throw jsonError(500, 'misconfigured', 'CODYNC_PRIVATE_RELAY_PUBLIC_URL must be an http(s) address with no path.')
+    return {
+      authorities: [],
+      misconfigured: jsonError(500, 'misconfigured', 'CODYNC_PRIVATE_RELAY_PUBLIC_URL and its aliases must be http(s) addresses with no path.'),
+    }
   }
 }
 
@@ -169,10 +187,11 @@ async function relay(
   env: Env,
   url: URL,
   verify: (method: string, pathAndQuery: string, body: Uint8Array) => Promise<Signed | null>,
+  badSignature: () => Response,
 ): Promise<Response> {
   if (url.searchParams.get('v') !== '1') return jsonError(426, 'upgradeRequired')
   const signed = await verify('GET', url.pathname + url.search, new Uint8Array())
-  if (!signed) return jsonError(401, 'badSignature')
+  if (!signed) return badSignature()
 
   const registry = env.REGISTRY.get(env.REGISTRY.idFromName('registry'))
   if (url.pathname === '/v1/relay/host') {
